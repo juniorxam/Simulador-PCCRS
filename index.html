@@ -115,6 +115,14 @@
             font-size: 1rem;
         }
 
+        .buttons-container {
+            display: flex;
+            gap: 20px;
+            justify-content: center;
+            flex-wrap: wrap;
+            margin-top: 20px;
+        }
+
         button {
             background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
             color: white;
@@ -124,10 +132,22 @@
             font-size: 1.1rem;
             font-weight: 600;
             cursor: pointer;
-            width: 100%;
-            max-width: 300px;
-            margin: 0 auto;
-            display: block;
+            min-width: 250px;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.2);
+        }
+
+        button.secondary {
+            background: linear-gradient(135deg, #48bb78 0%, #38a169 100%);
+        }
+
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
         }
 
         /* Resultados */
@@ -166,11 +186,57 @@
             display: none;
         }
 
+        /* Modal para nome */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.7);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            display: none;
+        }
+
+        .modal-content {
+            background: white;
+            padding: 40px;
+            border-radius: 15px;
+            width: 90%;
+            max-width: 500px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+        }
+
+        .modal-content h3 {
+            margin-bottom: 20px;
+            color: #333;
+            font-size: 1.5rem;
+        }
+
+        .modal-buttons {
+            display: flex;
+            gap: 15px;
+            margin-top: 25px;
+            justify-content: flex-end;
+        }
+
         @media (max-width: 768px) {
             .card { padding: 20px; }
             h1 { font-size: 1.8rem; }
+            .buttons-container {
+                flex-direction: column;
+                align-items: center;
+            }
+            button {
+                width: 100%;
+                min-width: auto;
+            }
         }
     </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 </head>
 <body>
     <div class="container">
@@ -205,14 +271,17 @@
                 </div>
             </div>
             
-            <button onclick="simulateEvolutions()">Calcular Próximas Evoluções</button>
+            <div class="buttons-container">
+                <button onclick="simulateEvolutions()">Calcular Próximas Evoluções</button>
+                <button onclick="requestPDF()" class="secondary" id="pdfButton" disabled>📄 Gerar PDF</button>
+            </div>
         </div>
 
         <div class="card info-section">
             <h2>Orientação aos Servidores</h2>
             <div class="info-grid">
                 <div class="info-box">
-                    <h3>📚 Requisitos de Cursos (Vertical)</h3>
+                    <h3>📚 Requisitos de Cursos (Evolução Vertical)</h3>
                     <p>Cursos válidos nos 6 anos anteriores à evolução:</p>
                     <ul>
                         <li><strong>Nível Superior:</strong> 80 horas</li>
@@ -240,7 +309,24 @@
         </div>
     </div>
 
+    <!-- Modal para solicitar nome -->
+    <div class="modal-overlay" id="nameModal">
+        <div class="modal-content">
+            <h3>📝 Informe seu nome para o PDF</h3>
+            <p>Digite seu nome completo para aparecer no documento impresso:</p>
+            <input type="text" id="userName" placeholder="Nome completo do servidor" style="width: 100%; padding: 12px; margin-top: 10px; border: 2px solid #e2e8f0; border-radius: 8px; font-size: 1rem;">
+            <div class="modal-buttons">
+                <button onclick="cancelPDF()" style="background: #a0aec0; min-width: 120px;">Cancelar</button>
+                <button onclick="generatePDF()" class="secondary" style="min-width: 120px;">Gerar PDF</button>
+            </div>
+        </div>
+    </div>
+
     <script>
+        // Variáveis globais para armazenar dados da simulação
+        let lastSimulationEvolutions = [];
+        let simulationData = {};
+        
         function parseDateWithoutTimezone(dateString) {
             if (!dateString) return null;
             const parts = dateString.split('-');
@@ -254,7 +340,16 @@
         }
         
         function formatDate(date) {
-            return date.toLocaleDateString('pt-BR');
+            const day = date.getDate().toString().padStart(2, '0');
+            const month = (date.getMonth() + 1).toString().padStart(2, '0');
+            const year = date.getFullYear();
+            return `${day}/${month}/${year}`;
+        }
+        
+        function formatDateFromString(dateString) {
+            if (!dateString) return '';
+            const parts = dateString.split('-');
+            return `${parts[2]}/${parts[1]}/${parts[0]}`;
         }
         
         function simulateEvolutions() {
@@ -272,6 +367,19 @@
                 showError('Por favor, preencha todos os campos.');
                 return;
             }
+            
+            if (lastEvolutionDate < admissionDate) {
+                showError('A data da última evolução não pode ser anterior à data de admissão.');
+                return;
+            }
+            
+            // Armazenar dados para o PDF
+            simulationData = {
+                admissionDate: admissionInput,
+                lastEvolutionDate: lastEvolutionInput,
+                lastEvolutionType: lastEvolutionType,
+                simulationDate: formatDate(new Date())
+            };
             
             // Regra: 2 anos para quem entrou até a publicação da lei (18/12/2012), 3 anos para os demais
             const cutOffDate = new Date(2012, 11, 18);
@@ -291,9 +399,12 @@
                 nextType = nextType === 'vertical' ? 'horizontal' : 'vertical';
             }
             
+            lastSimulationEvolutions = evolutions;
+            
             displayResults(evolutions);
             displayCoursePeriods(evolutions);
             document.getElementById('resultsCard').style.display = 'block';
+            document.getElementById('pdfButton').disabled = false;
             document.getElementById('resultsCard').scrollIntoView({ behavior: 'smooth' });
         }
         
@@ -316,10 +427,10 @@
         
         function displayCoursePeriods(evolutions) {
             const vertical = evolutions.filter(e => e.type === 'vertical');
-            let html = '<div class="course-period"><h3>📚 Janela de Cursos (Promoção)</h3>';
+            let html = '<div class="course-period"><h3>📚 Janela de Cursos (Evolução Vertical)</h3>';
             vertical.forEach(evo => {
                 const validFrom = addYears(evo.date, -6);
-                html += `<p style="margin-bottom:10px">Para a evolução de <strong>${formatDate(evo.date)}</strong>, os cursos devem ter sido concluídos entre <strong>${formatDate(validFrom)}</strong> e <strong>${formatDate(evo.date)}</strong>.</p>`;
+                html += `<p style="margin-bottom:10px">Para a evolução vertical de <strong>${formatDate(evo.date)}</strong>, os cursos devem ter sido concluídos entre <strong>${formatDate(validFrom)}</strong> e <strong>${formatDate(evo.date)}</strong>.</p>`;
             });
             html += '</div>';
             document.getElementById('coursePeriodInfo').innerHTML = vertical.length ? html : '';
@@ -330,6 +441,254 @@
             err.textContent = message;
             err.style.display = 'block';
         }
+        
+        function requestPDF() {
+            if (lastSimulationEvolutions.length === 0) {
+                showError('Por favor, realize uma simulação primeiro.');
+                return;
+            }
+            
+            document.getElementById('nameModal').style.display = 'flex';
+            document.getElementById('userName').focus();
+        }
+        
+        function cancelPDF() {
+            document.getElementById('nameModal').style.display = 'none';
+            document.getElementById('userName').value = '';
+        }
+        
+        function generatePDF() {
+            const userName = document.getElementById('userName').value.trim();
+            
+            if (!userName) {
+                alert('Por favor, informe seu nome para gerar o PDF.');
+                document.getElementById('userName').focus();
+                return;
+            }
+            
+            // Fechar modal
+            document.getElementById('nameModal').style.display = 'none';
+            
+            // Converter nome para maiúsculas
+            const userNameUpper = userName.toUpperCase();
+            
+            // Gerar PDF
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            
+            // Configurações iniciais
+            const pageWidth = doc.internal.pageSize.width;
+            const margin = 20;
+            const contentWidth = pageWidth - (margin * 2);
+            
+            // Cabeçalho simples e profissional
+            doc.setFillColor(245, 247, 250);
+            doc.rect(0, 0, pageWidth, 40, 'F');
+            
+            // Logo/Título
+            doc.setFontSize(16);
+            doc.setTextColor(102, 126, 234);
+            doc.setFont('helvetica', 'bold');
+            doc.text('SIMULADOR DE EVOLUÇÕES FUNCIONAIS - PCCR SAÚDE', pageWidth / 2, 15, { align: 'center' });
+            
+            doc.setFontSize(10);
+            doc.setTextColor(100, 100, 100);
+            doc.setFont('helvetica', 'normal');
+            doc.text(`Gerado em: ${simulationData.simulationDate}`, pageWidth / 2, 25, { align: 'center' });
+            
+            // Linha divisória
+            doc.setDrawColor(102, 126, 234);
+            doc.setLineWidth(0.5);
+            doc.line(margin, 32, pageWidth - margin, 32);
+            
+            // Informações do servidor
+            let yPosition = 45;
+            
+            doc.setFontSize(12);
+            doc.setFont('helvetica', 'bold');
+            doc.setTextColor(60, 60, 60);
+            doc.text('INFORMAÇÕES DO SERVIDOR', margin, yPosition);
+            yPosition += 8;
+            
+            doc.setFontSize(10);
+            doc.setFont('helvetica', 'normal');
+            
+            // Caixa com informações do servidor
+            doc.setFillColor(250, 250, 252);
+            doc.roundedRect(margin, yPosition, contentWidth, 35, 3, 3, 'F');
+            doc.setDrawColor(220, 220, 220);
+            doc.roundedRect(margin, yPosition, contentWidth, 35, 3, 3);
+            
+            // Nome em destaque
+            doc.setFont('helvetica', 'bold');
+            doc.setTextColor(102, 126, 234);
+            doc.text(`SERVIDOR(A): ${userNameUpper}`, margin + 5, yPosition + 10);
+            
+            // Outras informações
+            doc.setFont('helvetica', 'normal');
+            doc.setTextColor(80, 80, 80);
+            
+            const infoCol1 = [
+                `Data de Admissão: ${formatDateFromString(simulationData.admissionDate)}`,
+                `Data da Última Evolução: ${formatDateFromString(simulationData.lastEvolutionDate)}`
+            ];
+            
+            const lastEvoType = simulationData.lastEvolutionType === 'vertical' ? 'Vertical' : 'Horizontal';
+            const infoCol2 = [
+                `Tipo da Última Evolução: ${lastEvoType}`,
+                `Interstício: ${admissionDate <= new Date(2012, 11, 18) ? '2 anos' : '3 anos'}`
+            ];
+            
+            infoCol1.forEach((text, i) => {
+                doc.text(text, margin + 5, yPosition + 20 + (i * 6));
+            });
+            
+            infoCol2.forEach((text, i) => {
+                doc.text(text, margin + contentWidth/2, yPosition + 20 + (i * 6));
+            });
+            
+            yPosition += 45;
+            
+            // Título das próximas evoluções
+            doc.setFontSize(12);
+            doc.setFont('helvetica', 'bold');
+            doc.setTextColor(60, 60, 60);
+            doc.text('PRÓXIMAS EVOLUÇÕES FUNCIONAIS', margin, yPosition);
+            yPosition += 10;
+            
+            // Lista de evoluções em tabela simples
+            const tableHeaders = ["Evolução", "Tipo", "Data Prevista", "Interstício"];
+            const tableRows = lastSimulationEvolutions.map((evo, index) => [
+                `${index + 1}ª`,
+                evo.type === 'vertical' ? 'VERTICAL' : 'HORIZONTAL',
+                formatDate(evo.date),
+                `${evo.interval} anos`
+            ]);
+            
+            // Desenhar cabeçalho da tabela
+            doc.setFillColor(102, 126, 234);
+            doc.rect(margin, yPosition, contentWidth, 10, 'F');
+            doc.setTextColor(255, 255, 255);
+            doc.setFontSize(9);
+            
+            const colWidths = [25, 55, 65, 35];
+            let xPos = margin + 5;
+            
+            tableHeaders.forEach((header, i) => {
+                doc.text(header, xPos, yPosition + 7);
+                xPos += colWidths[i];
+            });
+            
+            yPosition += 10;
+            
+            // Desenhar linhas da tabela
+            doc.setFontSize(9);
+            tableRows.forEach((row, rowIndex) => {
+                // Cor de fundo alternada
+                if (rowIndex % 2 === 0) {
+                    doc.setFillColor(250, 250, 250);
+                } else {
+                    doc.setFillColor(245, 247, 250);
+                }
+                
+                doc.rect(margin, yPosition, contentWidth, 10, 'F');
+                
+                // Cor do texto baseada no tipo
+                const textColor = row[1] === 'VERTICAL' ? [72, 187, 120] : [66, 153, 225];
+                doc.setTextColor(textColor[0], textColor[1], textColor[2]);
+                
+                xPos = margin + 5;
+                row.forEach((cell, cellIndex) => {
+                    doc.text(cell, xPos, yPosition + 7);
+                    xPos += colWidths[cellIndex];
+                });
+                
+                yPosition += 10;
+            });
+            
+            yPosition += 5;
+            
+            // Adicionar períodos de cursos se houver evoluções verticais
+            const verticalEvolutions = lastSimulationEvolutions.filter(e => e.type === 'vertical');
+            if (verticalEvolutions.length > 0) {
+                // Título da seção
+                doc.setFontSize(11);
+                doc.setFont('helvetica', 'bold');
+                doc.setTextColor(66, 153, 225);
+                doc.text('PERÍODOS DE VALIDADE PARA CURSOS (EVOLUÇÃO VERTICAL)', margin, yPosition);
+                yPosition += 7;
+                
+                doc.setFontSize(8);
+                doc.setFont('helvetica', 'normal');
+                doc.setTextColor(80, 80, 80);
+                doc.text('Os cursos devem ter sido concluídos nos 6 (seis) anos anteriores à data da evolução vertical:', margin, yPosition);
+                yPosition += 5;
+                
+                verticalEvolutions.forEach(evo => {
+                    const validFrom = addYears(evo.date, -6);
+                    
+                    // Caixa para cada período
+                    doc.setFillColor(235, 248, 255);
+                    doc.roundedRect(margin, yPosition, contentWidth, 12, 2, 2, 'F');
+                    doc.setDrawColor(200, 230, 255);
+                    doc.roundedRect(margin, yPosition, contentWidth, 12, 2, 2);
+                    
+                    doc.setFont('helvetica', 'bold');
+                    doc.setTextColor(66, 153, 225);
+                    doc.text('•', margin + 5, yPosition + 8);
+                    
+                    doc.setFont('helvetica', 'normal');
+                    doc.setTextColor(60, 60, 60);
+                    doc.text(`Evolução em ${formatDate(evo.date)}: cursos entre ${formatDate(validFrom)} e ${formatDate(evo.date)}`, margin + 10, yPosition + 8);
+                    
+                    yPosition += 15;
+                });
+            }
+            
+            yPosition += 5;
+            
+            // Nota de rodapé - CORRIGIDA
+            doc.setFontSize(7);
+            doc.setTextColor(100, 100, 100);
+            doc.setFont('helvetica', 'italic');
+            
+            // Texto da nota corrigido
+            const noteText = "Nota: Esta simulação é realizada considerando apenas o tempo de interstício. A evolução real depende do cumprimento dos requisitos de desempenho, cursos e ausência de impedimentos legais.";
+            
+            // Caixa de fundo para a nota
+            doc.setFillColor(255, 250, 245);
+            doc.rect(margin, yPosition, contentWidth, 15, 'F');
+            doc.setDrawColor(255, 200, 200);
+            doc.rect(margin, yPosition, contentWidth, 15);
+            
+            // Adicionar a nota SEM o caractere especial
+            const lines = doc.splitTextToSize(noteText, contentWidth - 6);
+            doc.text(lines, margin + 3, yPosition + 7);
+            
+            // Assinatura
+            yPosition += 20;
+            doc.setFontSize(8);
+            doc.setTextColor(150, 150, 150);
+            doc.text(`Documento gerado automaticamente - Simulador PCCR Saúde`, pageWidth / 2, yPosition, { align: 'center' });
+            
+            // Salvar PDF
+            const fileName = `Evolucoes_Funcionais_${userNameUpper.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.pdf`;
+            doc.save(fileName);
+            
+            // Limpar campo do nome
+            document.getElementById('userName').value = '';
+        }
+        
+        // Configurar datas padrão para facilitar testes
+        window.onload = function() {
+            const today = new Date();
+            const oneYearAgo = new Date();
+            oneYearAgo.setFullYear(today.getFullYear() - 1);
+            
+            document.getElementById('admissionDate').value = '2015-01-15';
+            document.getElementById('lastEvolutionDate').value = oneYearAgo.toISOString().split('T')[0];
+            document.getElementById('lastEvolutionType').value = 'vertical';
+        };
     </script>
 </body>
 </html>
